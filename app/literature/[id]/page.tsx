@@ -134,7 +134,7 @@ export default function LiteratureDetailPage() {
       const res = await fetch(`/api/literature/${id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "like", email: userEmail }),
+        body: JSON.stringify({ action: "like" }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -206,7 +206,7 @@ export default function LiteratureDetailPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "comment",
-          data: { text: newComment.trim(), author: session.user.name || "Anonymous" },
+          data: { text: newComment.trim() },
         }),
       });
 

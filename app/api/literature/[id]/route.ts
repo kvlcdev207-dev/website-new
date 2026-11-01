@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import clientPromise from "@/lib/mongodb"
+import { checkRateLimit } from "@/lib/rate-limit"
 
 export const dynamic = 'force-dynamic';
 
@@ -52,10 +53,36 @@ export async function POST(
     const stringId = String(id)
     
     if (action === "like") {
-      const { email } = body
+      // Get user identity from secure server-side session - NEVER trust client body
+      const session = await getServerSession(authOptions)
+      const email = session?.user?.email
 
       if (!email) {
-        return NextResponse.json({ error: "Email is required to like" }, { status: 400 })
+        return NextResponse.json({ error: "You must be signed in to like" }, { status: 401 })
+      }
+
+      // Apply rate limiting per user (10 requests per minute) using MongoDB
+      const rateLimitResult = await checkRateLimit(email, { interval: 60 * 1000, limit: 10 })
+      if (!rateLimitResult.success) {
+        const retryAfter = Math.ceil((rateLimitResult.reset - Date.now()) / 1000)
+        return NextResponse.json(
+          { error: "Too many requests. Please try again later." },
+          { 
+            status: 429,
+            headers: {
+              'X-RateLimit-Limit': rateLimitResult.limit.toString(),
+              'X-RateLimit-Remaining': rateLimitResult.remaining.toString(),
+              'X-RateLimit-Reset': rateLimitResult.reset.toString(),
+              'Retry-After': Math.max(1, retryAfter).toString(),
+            }
+          }
+        )
+      }
+
+      // Basic email validation
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+      if (!emailRegex.test(email)) {
+        return NextResponse.json({ error: "Invalid email format" }, { status: 400 })
       }
 
       // Find the item to check whether this user already liked it
@@ -66,42 +93,97 @@ export async function POST(
       }
 
       const likedBy: string[] = Array.isArray(item.likedBy) ? item.likedBy : []
-      const alreadyLiked = likedBy.includes(email)
+      
+      // Validate and scrub any invalid entries from existing data (defensive)
+      const validLikedBy = likedBy.filter((e) => typeof e === 'string' && emailRegex.test(e))
+      
+      const alreadyLiked = validLikedBy.includes(email)
 
       // Toggle the like: remove it if present, add it if not
-      const result = await db.collection("literature").updateOne(
-        { _id: stringId } as any,
-        alreadyLiked
-          ? { $pull: { likedBy: email }, $inc: { likes: -1 } }
-          : { $push: { likedBy: email }, $inc: { likes: 1 } }
-      )
-
-      if (result.matchedCount === 0) {
-        return NextResponse.json({ error: "Literature not found" }, { status: 404 })
+      // Never allow duplicate likes
+      if (alreadyLiked) {
+        // User already liked - return current state without duplicating
+        const result = await db.collection("literature").updateOne(
+          { _id: stringId } as any,
+          { $pull: { likedBy: email } as any, $inc: { likes: -1 } } as any
+        )
+        if (result.matchedCount === 0) {
+          return NextResponse.json({ error: "Literature not found" }, { status: 404 })
+        }
+        const updated = await db.collection("literature").findOne({ _id: stringId } as any)
+        // Also clean up invalid entries while we're here
+        const cleanedLikedBy = Array.isArray(updated?.likedBy) 
+          ? updated.likedBy.filter((e: string) => typeof e === 'string' && emailRegex.test(e))
+          : []
+        if (cleanedLikedBy.length !== (updated?.likedBy?.length || 0)) {
+          await db.collection("literature").updateOne(
+            { _id: stringId } as any,
+            { $set: { likedBy: cleanedLikedBy } }
+          )
+        }
+        return NextResponse.json({
+          success: true,
+          likes: updated?.likes,
+          likedBy: cleanedLikedBy,
+        })
+      } else {
+        // Add like - but first ensure no duplicates exist
+        const result = await db.collection("literature").updateOne(
+          { _id: stringId } as any,
+          { $addToSet: { likedBy: email }, $inc: { likes: 1 } } as any
+        )
+        if (result.matchedCount === 0) {
+          return NextResponse.json({ error: "Literature not found" }, { status: 404 })
+        }
+        const updated = await db.collection("literature").findOne({ _id: stringId } as any)
+        // Clean up invalid entries
+        const cleanedLikedBy = Array.isArray(updated?.likedBy) 
+          ? updated.likedBy.filter((e: string) => typeof e === 'string' && emailRegex.test(e))
+          : []
+        if (cleanedLikedBy.length !== (updated?.likedBy?.length || 0)) {
+          await db.collection("literature").updateOne(
+            { _id: stringId } as any,
+            { $set: { likedBy: cleanedLikedBy } }
+          )
+        }
+        return NextResponse.json({
+          success: true,
+          likes: updated?.likes,
+          likedBy: cleanedLikedBy,
+        })
       }
-
-      const updated = await db.collection("literature").findOne({ _id: stringId } as any)
-      return NextResponse.json({
-        success: true,
-        likes: updated?.likes,
-        likedBy: updated?.likedBy || [],
-      })
     }
     
     if (action === "comment") {
-      const { text, author } = data || {}
+      // Get user identity from secure server-side session - NEVER trust client body
+      const session = await getServerSession(authOptions)
+      const userEmail = session?.user?.email
+      const userName = session?.user?.name
+
+      if (!userEmail) {
+        return NextResponse.json({ error: "You must be signed in to comment" }, { status: 401 })
+      }
+
+      // Basic email validation
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+      if (!emailRegex.test(userEmail)) {
+        return NextResponse.json({ error: "Invalid email format" }, { status: 400 })
+      }
+
+      const { text } = data || {}
       
-      if (!text || !author) {
-        return NextResponse.json({ error: "Comment text and author are required" }, { status: 400 })
+      if (!text || !String(text).trim()) {
+        return NextResponse.json({ error: "Comment text is required" }, { status: 400 })
       }
       
-      // Track who wrote the comment so they can delete it later
-      const session = await getServerSession(authOptions)
+      // Use only server-side session data for author info - prevent spoofing
+      const authorName = userName && String(userName).trim() ? String(userName).trim() : "User"
+      
       const newComment = {
         id: crypto.randomUUID(), // Generates a unique ID for the comment
-        text,
-        author,
-        authorEmail: session?.user?.email,
+        text: String(text).trim(),
+        author: authorName,
+        authorEmail: userEmail,
         date: new Date().toISOString(),
       }
       
