@@ -1,8 +1,8 @@
+import { AuthProvider } from "@/components/AuthProvider";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import AuthProvider from "@/components/AuthProvider";
 import "./globals.css";
 
 const inter = Inter({
@@ -27,15 +27,13 @@ export default function RootLayout({
       <body
         className={`${inter.variable} font-sans bg-white text-gray-900 antialiased`}
       >
-        <AuthProvider>
-          <div className="flex min-h-screen flex-col">
-            <Navbar />
-            <main className="flex-1">
-              <div className="page-transition">{children}</div>
-            </main>
-            <Footer />
-          </div>
-        </AuthProvider>
+        <div className="flex min-h-screen flex-col">
+          <Navbar />
+          <main className="flex-1">
+            <div className="page-transition"><AuthProvider>{children}</AuthProvider></div>
+          </main>
+          <Footer />
+        </div>
       </body>
     </html>
   );
