@@ -14,6 +14,12 @@ const securityHeaders = [
 const nextConfig = {
   // Don't advertise which framework the site runs on
   poweredByHeader: false,
+  // The image upload button needs the Cloudinary API *key* in the browser.
+  // The key is not secret (the API *secret* never leaves the server), so we
+  // reuse CLOUDINARY_API_KEY instead of asking for another setting.
+  env: {
+    NEXT_PUBLIC_CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY || "",
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
