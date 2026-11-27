@@ -271,7 +271,8 @@ export default function AdminPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(form),
         });
-        if (!res.ok) throw new Error("Failed to update event");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Could not update event.");
         setMessage({ text: "Event updated successfully!", kind: "success" });
       } else {
         const res = await fetch("/api/events", {
@@ -279,15 +280,21 @@ export default function AdminPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(form),
         });
-        if (!res.ok) throw new Error("Failed to create event");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Could not publish event.");
         setMessage({ text: "Event published successfully!", kind: "success" });
       }
       setForm(emptyForm);
       setEditingId(null);
       await fetchEvents();
-    } catch {
+    } catch (error) {
       setMessage({
-        text: editingId ? "Could not update event." : "Could not publish event.",
+        text:
+          error instanceof Error
+            ? error.message
+            : editingId
+              ? "Could not update event."
+              : "Could not publish event.",
         kind: "error",
       });
     } finally {

@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server"
 import clientPromise from "@/lib/mongodb"
+import { requireAdmin } from "@/lib/permissions"
+import { readEventInput } from "@/lib/events"
 
 export const dynamic = 'force-dynamic';
 
+// Anyone may read the list of events
 export async function GET() {
   try {
     const client = await clientPromise
@@ -15,50 +18,31 @@ export async function GET() {
   }
 }
 
+// Only admins may create events (checked on the server)
 export async function POST(request: Request) {
   try {
-    const body = await request.json()
-    console.log("Received event data:", body)
-    
-    const { title, date, location, type, description, imageUrl } = body
+    const check = await requireAdmin()
+    if (!check.ok) return check.response
 
-    if (!title || !date || !location || !type) {
-      console.error("Missing required fields:", { title, date, location, type })
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
+    const body = await request.json().catch(() => null)
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request" }, { status: 400 })
     }
 
-    // Parse date - handle both YYYY-MM-DD and ISO string formats
-    let eventDate: Date
-    try {
-      eventDate = new Date(date)
-      if (isNaN(eventDate.getTime())) {
-        throw new Error("Invalid date")
-      }
-    } catch (e) {
-      console.error("Invalid date format:", date)
-      return NextResponse.json({ error: "Invalid date format" }, { status: 400 })
+    const input = readEventInput(body)
+    if (!input.ok) {
+      return NextResponse.json({ error: input.error }, { status: 400 })
     }
 
     const client = await clientPromise
     const db = client.db("kvlc_database")
-    // Work out the status from the date; ignore anything the browser sent
-    const today = new Date().toISOString().split("T")[0]
-    const eventDay = eventDate.toISOString().split("T")[0]
-    const status = eventDay < today ? "past" : "upcoming"
-
     const result = await db.collection("events").insertOne({
-      title,
-      date: eventDate,
-      location,
-      status,
-      type,
-      description: description || "",
-      imageUrl: (imageUrl ?? "").trim(),
+      ...input.event,
+      imageUrl: input.event.imageUrl ?? "",
       createdAt: new Date(),
       updatedAt: new Date(),
     })
 
-    console.log("Event created successfully:", result.insertedId)
     return NextResponse.json({ success: true, eventId: result.insertedId }, { status: 201 })
   } catch (error) {
     console.error("Error creating event:", error)

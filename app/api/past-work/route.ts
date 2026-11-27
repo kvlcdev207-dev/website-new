@@ -1,22 +1,11 @@
 import { NextResponse } from "next/server"
-import { getServerSession } from "next-auth"
-import { authOptions } from "@/lib/auth"
 import clientPromise from "@/lib/mongodb"
+import { requireAdmin } from "@/lib/permissions"
+import { readPastWorkInput } from "@/lib/past-work"
 
 export const dynamic = 'force-dynamic';
 
-// Shape of a past work item stored in the pastWork collection
-type PastWorkInput = {
-  title: string
-  year: string
-  description: string
-  imageUrl: string
-}
-
-// Only admins and the super admin may change past work
-const isAdmin = (role: string | undefined) =>
-  role === "admin" || role === "superadmin"
-
+// Anyone may read past work
 export async function GET() {
   try {
     const client = await clientPromise
@@ -36,38 +25,27 @@ export async function GET() {
   }
 }
 
+// Only admins may add past work (checked on the server)
 export async function POST(request: Request) {
   try {
-    // Server-side permission check: admins only
-    const session = await getServerSession(authOptions)
-    if (!isAdmin(session?.user?.role)) {
-      return NextResponse.json({ error: "Admins only." }, { status: 403 })
-    }
+    const check = await requireAdmin()
+    if (!check.ok) return check.response
 
-    const body = await request.json()
-    const { title, year, description, imageUrl } = body as Partial<PastWorkInput>
+    const body = await request.json().catch(() => null)
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request" }, { status: 400 })
+    }
 
     // Never trust data from the browser: validate on the server
-    if (!title?.trim() || !year?.trim() || !description?.trim()) {
-      return NextResponse.json(
-        { error: "Title, year and description are required" },
-        { status: 400 }
-      )
-    }
-    if (!/^\d{4}\/\d{2}$/.test(year.trim())) {
-      return NextResponse.json(
-        { error: "Year must look like 2026/27" },
-        { status: 400 }
-      )
+    const input = readPastWorkInput(body)
+    if (!input.ok) {
+      return NextResponse.json({ error: input.error }, { status: 400 })
     }
 
     const client = await clientPromise
     const db = client.db("kvlc_database")
     const result = await db.collection("pastWork").insertOne({
-      title: title.trim(),
-      year: year.trim(),
-      description: description.trim(),
-      imageUrl: (imageUrl ?? "").trim(),
+      ...input.item,
       createdAt: new Date(),
       updatedAt: new Date(),
     })

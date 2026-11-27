@@ -41,12 +41,13 @@ interface Writing {
   category: "poetry" | "stories" | "blogs";
   title: string;
   author: string;
-  authorEmail?: string;
   excerpt: string;
   date: string;
   fullContent: string;
   likes: number;
-  likedBy?: string[];
+  // Worked out by the server for the logged-in person (emails are never sent)
+  likedByMe?: boolean;
+  isMine?: boolean;
   comments: Comment[];
   createdAt?: string;
   updatedAt?: string;
@@ -56,9 +57,10 @@ interface Comment {
   id: string;
   text: string;
   author: string;
-  authorEmail?: string;
   date: string;
   timestamp?: string;
+  // The server says whether the logged-in person may delete this comment
+  canDelete?: boolean;
 }
 
 const categoryLabels: Record<string, string> = {
@@ -127,9 +129,7 @@ export default function LiteratureDetailPage() {
       alert("Please sign in to like");
       return;
     }
-    const userEmail = session.user.email;
-    const alreadyLiked = Boolean(userEmail && writing?.likedBy?.includes(userEmail));
-    if (!alreadyLiked) setBurst((b) => b + 1);
+    if (!writing?.likedByMe) setBurst((b) => b + 1);
     try {
       const res = await fetch(`/api/literature/${id}`, {
         method: "POST",
@@ -143,7 +143,7 @@ export default function LiteratureDetailPage() {
             ? {
                 ...prev,
                 likes: data.likes ?? prev.likes,
-                likedBy: data.likedBy ?? prev.likedBy,
+                likedByMe: data.likedByMe ?? prev.likedByMe,
               }
             : prev
         );
@@ -216,7 +216,7 @@ export default function LiteratureDetailPage() {
         setComments((prev) => [data.comment, ...prev]);
         setNewComment("");
       } else {
-        alert("Failed to post comment");
+        alert(data.error || "Failed to post comment");
       }
     } catch (error) {
       console.error("Failed to post comment:", error);
@@ -254,12 +254,10 @@ export default function LiteratureDetailPage() {
 
   const isPoetry = writing.category === "poetry";
 
-  // The signed-in user has liked this piece if their email is in likedBy
-  const userEmail = session?.user?.email;
-  const isLiked = Boolean(userEmail && writing.likedBy?.includes(userEmail));
-
-  // The signed-in user wrote this piece, so they may delete it
-  const isAuthor = Boolean(userEmail && writing.authorEmail === userEmail);
+  // These flags come from the server. They only decide which buttons to
+  // show; the server checks permission again on every action.
+  const isLiked = Boolean(session && writing.likedByMe);
+  const isAuthor = Boolean(session && writing.isMine);
 
   // Admins may edit anything; authors may edit their own pieces
   const role = session?.user?.role;
@@ -528,7 +526,7 @@ export default function LiteratureDetailPage() {
                       <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
                         <p className="font-medium text-leo-gray">{comment.author}</p>
                         <p className="text-xs text-leo-gray/50">{formatTimestamp(comment.timestamp || comment.date)}</p>
-                        {comment.authorEmail && comment.authorEmail === session?.user?.email && (
+                        {session && comment.canDelete && (
                           <button
                             onClick={() => handleDeleteComment(comment.id)}
                             className="ml-auto rounded-md bg-red-50 px-2 py-0.5 text-xs font-medium text-red-600 transition-colors hover:bg-red-100"

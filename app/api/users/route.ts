@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
-import { getServerSession } from "next-auth"
-import { authOptions } from "@/lib/auth"
 import clientPromise from "@/lib/mongodb"
+import { requireAdmin, requireSuperAdmin } from "@/lib/permissions"
+import { isSuperAdminEmail, resolveRole } from "@/lib/roles"
+import { changeUserRole } from "@/lib/user-roles"
 
 export const dynamic = 'force-dynamic';
 
@@ -14,14 +15,11 @@ type UserRow = {
   isSuperAdmin: boolean
 }
 
+// Only admins may view the user list (checked on the server)
 export async function GET() {
   try {
-    // Only admins may view the user list
-    const session = await getServerSession(authOptions)
-    const role = session?.user?.role
-    if (role !== "admin" && role !== "superadmin") {
-      return NextResponse.json({ error: "Admins only." }, { status: 403 })
-    }
+    const check = await requireAdmin()
+    if (!check.ok) return check.response
 
     const client = await clientPromise
     const db = client.db("kvlc_database")
@@ -31,14 +29,12 @@ export async function GET() {
       .sort({ role: -1, email: 1 })
       .toArray()
 
-    const superAdminEmail = String(process.env.SUPER_ADMIN_EMAIL || "")
     const rows: UserRow[] = users.map((u) => ({
       name: u.name,
       email: u.email,
-      role: u.role,
-      isSuperAdmin:
-        superAdminEmail !== "" &&
-        String(u.email).toLowerCase() === superAdminEmail.toLowerCase(),
+      // Show the real role, using the same rules as the login code
+      role: resolveRole(u.email, u.role),
+      isSuperAdmin: isSuperAdminEmail(u.email),
     }))
 
     return NextResponse.json({ users: rows })
@@ -51,50 +47,16 @@ export async function GET() {
   }
 }
 
+// Only the super admin may change roles (checked on the server)
 export async function PUT(request: Request) {
   try {
-    // Only the super admin may change roles
-    const session = await getServerSession(authOptions)
-    if (session?.user?.role !== "superadmin") {
-      return NextResponse.json({ error: "Super admin only." }, { status: 403 })
-    }
+    const check = await requireSuperAdmin()
+    if (!check.ok) return check.response
 
-    const body = await request.json()
-    const { email, role } = body
-
-    if (!email || !role) {
-      return NextResponse.json(
-        { error: "Email and role are required" },
-        { status: 400 }
-      )
-    }
-    if (role !== "admin" && role !== "user") {
-      return NextResponse.json(
-        { error: 'Role must be "admin" or "user"' },
-        { status: 400 }
-      )
-    }
-
-    // The super admin account is fixed by SUPER_ADMIN_EMAIL and cannot be changed
-    const superAdminEmail = String(process.env.SUPER_ADMIN_EMAIL || "")
-    if (
-      superAdminEmail !== "" &&
-      String(email).trim().toLowerCase() === superAdminEmail.toLowerCase()
-    ) {
-      return NextResponse.json(
-        { error: "The super admin role cannot be changed" },
-        { status: 403 }
-      )
-    }
-
-    const client = await clientPromise
-    const db = client.db("kvlc_database")
-    const result = await db
-      .collection("users")
-      .updateOne({ email: String(email).trim() }, { $set: { role } })
-
-    if (result.matchedCount === 0) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 })
+    const body = await request.json().catch(() => null)
+    const result = await changeUserRole(check.user, body?.email, body?.role)
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.status })
     }
 
     return NextResponse.json({

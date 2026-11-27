@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import clientPromise from "@/lib/mongodb"
+import { requireSuperAdmin } from "@/lib/permissions"
 
 const mockWritings = [
   {
@@ -113,8 +114,17 @@ const mockWritings = [
   },
 ];
 
+// DANGER: this deletes ALL literature and replaces it with sample posts.
+// It is switched off on the live site, and on your own computer only the
+// super admin may run it.
 export async function POST() {
   try {
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json({ error: "Not found" }, { status: 404 })
+    }
+    const check = await requireSuperAdmin()
+    if (!check.ok) return check.response
+
     const client = await clientPromise
     const db = client.db("kvlc_database")
     

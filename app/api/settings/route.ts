@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server"
-import { getServerSession } from "next-auth"
-import { authOptions } from "@/lib/auth"
 import clientPromise from "@/lib/mongodb"
+import { requireAdmin } from "@/lib/permissions"
 
 export const dynamic = 'force-dynamic';
 
@@ -49,20 +48,25 @@ export async function GET() {
 export async function PUT(request: Request) {
   try {
     // Only admins may update site settings (checked on the server)
-    const session = await getServerSession(authOptions)
-    const role = session?.user?.role
-    if (role !== "admin" && role !== "superadmin") {
-      return NextResponse.json({ error: "Unauthorized. Admins only." }, { status: 403 })
-    }
+    const check = await requireAdmin()
+    if (!check.ok) return check.response
 
-    const body = await request.json()
+    const body = await request.json().catch(() => null)
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request" }, { status: 400 })
+    }
     const { peopleHelped, eventsHeld, volunteerHours, activeMembers } = body
 
     const numbers = { peopleHelped, eventsHeld, volunteerHours, activeMembers }
     for (const [key, value] of Object.entries(numbers)) {
-      if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+      if (
+        typeof value !== "number" ||
+        !Number.isFinite(value) ||
+        value < 0 ||
+        value > 100_000_000
+      ) {
         return NextResponse.json(
-          { error: `${key} must be a non-negative number` },
+          { error: `${key} must be a number between 0 and 100,000,000` },
           { status: 400 }
         )
       }

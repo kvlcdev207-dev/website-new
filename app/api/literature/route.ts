@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server"
 import clientPromise from "@/lib/mongodb"
+import { toPublicWriting } from "@/lib/literature"
 
 export const dynamic = 'force-dynamic';
 
+// Public list of writings. Email addresses are removed before sending.
 export async function GET() {
   try {
     const client = await clientPromise
@@ -12,7 +14,7 @@ export async function GET() {
       .find({})
       .sort({ date: -1 })
       .toArray()
-    return NextResponse.json(items)
+    return NextResponse.json(items.map((item) => toPublicWriting(item, null)))
   } catch (error) {
     console.error("Error fetching literature:", error)
     return NextResponse.json({ error: "Failed to fetch literature" }, { status: 500 })
