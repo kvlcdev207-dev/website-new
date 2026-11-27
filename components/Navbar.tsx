@@ -1,7 +1,6 @@
 "use client";
 
-
-import { signIn } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -14,6 +13,7 @@ import {
   useSpring,
   type Variants,
 } from "framer-motion";
+import { MobileUserSection, UserMenu } from "@/components/UserMenu";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -75,6 +75,15 @@ export default function Navbar() {
   const [hovered, setHovered] = useState<string | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
   const pathname = usePathname();
+  // Who is logged in (only used to choose what to show; the server
+  // checks permissions on every action)
+  const { data: session, status } = useSession();
+  const user = session?.user;
+  // Send people back to the page they were on after signing in
+  const signInHref =
+    pathname && pathname !== "/" && pathname !== "/sign-in"
+      ? `/sign-in?callbackUrl=${encodeURIComponent(pathname)}`
+      : "/sign-in";
 
   // Scroll state + reading-progress bar
   const { scrollY, scrollYProgress } = useScroll();
@@ -168,11 +177,16 @@ export default function Navbar() {
             })}
           </nav>
 
-          {/* Sign In (desktop) */}
+          {/* Account (desktop): photo menu when logged in, otherwise Sign In */}
           <div className="hidden md:block">
+            {status === "loading" ? (
+              <span aria-hidden className="block h-9 w-9 animate-pulse rounded-full bg-leo-gray/15" />
+            ) : user ? (
+              <UserMenu user={user} />
+            ) : (
             <motion.div whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.97 }} transition={{ type: "spring", stiffness: 400, damping: 20 }}>
               <Link
-                href="/sign-in"
+                href={signInHref}
                 className="group relative inline-flex items-center overflow-hidden rounded-lg bg-leo-yellow px-5 py-2 text-sm font-semibold text-leo-gray shadow-sm transition-shadow duration-300 hover:shadow-lg hover:shadow-leo-yellow/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-leo-blue/50"
               >
                 <span className="relative z-10">Sign In</span>
@@ -183,6 +197,7 @@ export default function Navbar() {
                 />
               </Link>
             </motion.div>
+            )}
           </div>
 
           {/* Mobile menu button */}
@@ -230,13 +245,19 @@ export default function Navbar() {
                     </motion.div>
                   );
                 })}
-                <motion.div variants={itemVariants} className="mt-2 px-3">
-                  <Link
-                    href="/sign-in"
-                    className="flex w-full items-center justify-center rounded-lg bg-leo-yellow px-5 py-3 text-sm font-semibold text-leo-gray transition-shadow duration-300 hover:shadow-lg hover:shadow-leo-yellow/30 active:scale-[0.98]"
-                  >
-                    Sign In
-                  </Link>
+                <motion.div variants={itemVariants} className="mt-2">
+                  {user ? (
+                    <MobileUserSection user={user} />
+                  ) : status === "loading" ? null : (
+                    <div className="px-3">
+                      <Link
+                        href={signInHref}
+                        className="flex w-full items-center justify-center rounded-lg bg-leo-yellow px-5 py-3 text-sm font-semibold text-leo-gray transition-shadow duration-300 hover:shadow-lg hover:shadow-leo-yellow/30 active:scale-[0.98]"
+                      >
+                        Sign In
+                      </Link>
+                    </div>
+                  )}
                 </motion.div>
               </nav>
             </motion.div>

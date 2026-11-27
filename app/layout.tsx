@@ -27,13 +27,16 @@ export default function RootLayout({
       <body
         className={`${inter.variable} font-sans bg-white text-gray-900 antialiased`}
       >
-        <div className="flex min-h-screen flex-col">
-          <Navbar />
-          <main className="flex-1">
-            <div className="page-transition"><AuthProvider>{children}</AuthProvider></div>
-          </main>
-          <Footer />
-        </div>
+        {/* AuthProvider wraps everything, so the navbar also knows who is logged in */}
+        <AuthProvider>
+          <div className="flex min-h-screen flex-col">
+            <Navbar />
+            <main className="flex-1">
+              <div className="page-transition">{children}</div>
+            </main>
+            <Footer />
+          </div>
+        </AuthProvider>
       </body>
     </html>
   );
