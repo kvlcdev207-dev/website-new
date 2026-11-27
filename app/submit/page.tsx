@@ -24,7 +24,13 @@ const initials = (name: string) =>
     .join("")
     .slice(0, 2);
 
-export default function SubmitPage() {
+// Next.js passes the page address's ?id=... here. With an id we are editing.
+export default function SubmitPage({
+  searchParams,
+}: {
+  searchParams: { id?: string | string[] };
+}) {
+  const editId = typeof searchParams.id === "string" && searchParams.id ? searchParams.id : null;
   const { data: session, status } = useSession();
   const router = useRouter();
 
@@ -33,8 +39,8 @@ export default function SubmitPage() {
   const [content, setContent] = useState("");
   const [mode, setMode] = useState<"write" | "preview">("write");
   const [submitting, setSubmitting] = useState(false);
-  const [editId, setEditId] = useState<string | null>(null);
-  const [loadingItem, setLoadingItem] = useState(false);
+  // When editing, start in the "loading" state until the writing arrives
+  const [loadingItem, setLoadingItem] = useState(Boolean(editId));
   const [message, setMessage] = useState<{
     text: string;
     kind: "success" | "error";
@@ -42,14 +48,12 @@ export default function SubmitPage() {
 
   // Editing mode: /submit?id=<id> loads the existing writing
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const id = params.get("id");
-    if (!id) return;
-    setEditId(id);
-    setLoadingItem(true);
+    if (!editId) return;
+    let active = true; // ignore a late answer after leaving the page
     const fetchItem = async () => {
       try {
-        const res = await fetch(`/api/literature/${id}`);
+        const res = await fetch(`/api/literature/${encodeURIComponent(editId)}`);
+        if (!active) return;
         if (res.ok) {
           const data = await res.json();
           setTitle(data.title || "");
@@ -71,11 +75,14 @@ export default function SubmitPage() {
           kind: "error",
         });
       } finally {
-        setLoadingItem(false);
+        if (active) setLoadingItem(false);
       }
     };
     fetchItem();
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [editId]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

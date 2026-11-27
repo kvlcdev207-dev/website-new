@@ -139,7 +139,9 @@ export async function POST() {
       updatedAt: new Date(),
     })) // <--- FIXED: Added the missing closing parenthesis here
     
-    const result = await db.collection("literature").insertMany(documents as any[])
+    const result = await db
+      .collection<{ _id: string }>("literature")
+      .insertMany(documents)
     
     return NextResponse.json({ 
       success: true, 

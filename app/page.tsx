@@ -96,10 +96,8 @@ const PAGE_CSS = `
 function useCountUp(target: number, duration = 1200) {
   const [value, setValue] = useState(0);
   useEffect(() => {
-    if (target <= 0) {
-      setValue(0);
-      return;
-    }
+    // Nothing to animate; the 0 is returned below
+    if (target <= 0) return;
     let raf = 0;
     const start = performance.now();
     const tick = (now: number) => {
@@ -111,7 +109,7 @@ function useCountUp(target: number, duration = 1200) {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [target, duration]);
-  return value;
+  return target <= 0 ? 0 : value;
 }
 
 // Becomes true (once) when the element scrolls into view
@@ -122,8 +120,9 @@ function useInView<T extends Element>(threshold = 0.15) {
     const el = ref.current;
     if (!el) return;
     if (typeof IntersectionObserver === "undefined") {
-      setInView(true);
-      return;
+      // Very old browser: just show everything on the next frame
+      const frame = requestAnimationFrame(() => setInView(true));
+      return () => cancelAnimationFrame(frame);
     }
     const io = new IntersectionObserver(
       ([entry]) => {
